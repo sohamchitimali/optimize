@@ -5,7 +5,7 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { ConvexError, v } from "convex/values";
 import type { ActionCtx } from "./_generated/server";
 import { action } from "./_generated/server";
-import { components, internal } from "./_generated/api";
+import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 
 type PrepareUploadResult =
@@ -45,10 +45,10 @@ function createR2Client(cfg: NonNullable<ReturnType<typeof getR2Config>>) {
 async function resolveActionUserId(ctx: ActionCtx): Promise<Id<"users"> | null> {
   const identity = await ctx.auth.getUserIdentity();
   if (!identity) return null;
-  const session = await ctx.runQuery(components.auth.public.getSession, {
-    sessionId: identity.subject,
+  const user = await ctx.runQuery(internal.users.getUserByWorkosId, {
+    workosUserId: identity.subject,
   });
-  return session === null ? null : (session.userId as Id<"users">);
+  return user?._id ?? null;
 }
 
 export const getStorageStatus = action({

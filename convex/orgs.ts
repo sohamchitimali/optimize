@@ -1,15 +1,23 @@
-import { getAuthUserId } from "@convex-dev/auth/server";
 import { ConvexError, v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 
+async function resolveSignedInUser(ctx: QueryCtx | MutationCtx) {
+  const identity = await ctx.auth.getUserIdentity();
+  if (!identity) return null;
+  return await ctx.db
+    .query("users")
+    .withIndex("by_workos_id", (q) => q.eq("workosUserId", identity.subject))
+    .first();
+}
+
 export async function requireActiveViewer(ctx: QueryCtx | MutationCtx) {
-  const userId = await getAuthUserId(ctx);
-  if (!userId) {
+  const identity = await ctx.auth.getUserIdentity();
+  if (!identity) {
     throw new ConvexError("Authentication required.");
   }
-  const user = await ctx.db.get(userId);
+  const user = await resolveSignedInUser(ctx);
   if (!user) {
     throw new ConvexError("User profile not found.");
   }
@@ -35,11 +43,11 @@ function makeInviteCode(prefix: string): string {
 export const getWorkspaceContext = query({
   args: {},
   handler: async (ctx) => {
-    const userId = await getAuthUserId(ctx);
-    if (!userId) {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) {
       return null;
     }
-    const user = await ctx.db.get(userId);
+    const user = await resolveSignedInUser(ctx);
     if (!user) {
       return null;
     }
@@ -151,10 +159,9 @@ export const bootstrapClinic = mutation({
     initialLabCity: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
-    if (!userId) throw new ConvexError("Sign in first.");
-    const user = await ctx.db.get(userId);
-    if (!user) throw new ConvexError("User not found.");
+    const user = await resolveSignedInUser(ctx);
+    if (!user) throw new ConvexError("Sign in first.");
+    const userId = user._id;
 
     const existingClinics = await ctx.db
       .query("organizations")
@@ -218,10 +225,9 @@ export const redeemInviteCode = mutation({
     displayName: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
-    if (!userId) throw new ConvexError("Sign in first.");
-    const user = await ctx.db.get(userId);
-    if (!user) throw new ConvexError("User not found.");
+    const user = await resolveSignedInUser(ctx);
+    if (!user) throw new ConvexError("Sign in first.");
+    const userId = user._id;
 
     const normalizedCode = args.code.trim().toUpperCase();
     const invite = await ctx.db
@@ -263,8 +269,9 @@ export const requestWorkspaceAccess = mutation({
     requestNote: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const userId = await getAuthUserId(ctx);
-    if (!userId) throw new ConvexError("Sign in first.");
+    const user = await resolveSignedInUser(ctx);
+    if (!user) throw new ConvexError("Sign in first.");
+    const userId = user._id;
     const org = await ctx.db.get(args.orgId);
     if (!org) throw new ConvexError("Selected organization was not found.");
 

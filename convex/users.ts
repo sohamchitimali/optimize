@@ -1,86 +1,47 @@
-import { v } from "convex/values";
-import { internalMutation } from "./_generated/server";
+import { ConvexError, v } from "convex/values";
+import { internalQuery, mutation } from "./_generated/server";
 
-export const createUserGoogle = internalMutation({
+export const storeCurrentUser = mutation({
   args: {
-    method: v.object({
-      name: v.literal("google"),
-      profile: v.object({
-        id: v.string(),
-        email: v.optional(v.string()),
-        emailVerified: v.boolean(),
-        hostedDomain: v.optional(v.string()),
-        name: v.optional(v.string()),
-        picture: v.optional(v.string()),
-      }),
-    }),
+    name: v.optional(v.string()),
+    email: v.optional(v.string()),
+    picture: v.optional(v.string()),
   },
   returns: v.id("users"),
   handler: async (ctx, args) => {
-    const profile = args.method.profile;
-    const email =
-      profile.email && profile.emailVerified
-        ? profile.email.trim().toLowerCase()
-        : undefined;
-    const now = Date.now();
-
-    return await ctx.db.insert("users", {
-      name: profile.name?.trim() || email || "Clinic User",
-      email,
-      picture: profile.picture,
-      status: "pending_onboarding",
-      createdAt: now,
-      lastSignInAt: now,
-    });
-  },
-});
-
-export const onSignInGoogle = internalMutation({
-  args: {
-    method: v.object({
-      name: v.literal("google"),
-      profile: v.object({
-        id: v.string(),
-        email: v.optional(v.string()),
-        emailVerified: v.boolean(),
-        hostedDomain: v.optional(v.string()),
-        name: v.optional(v.string()),
-        picture: v.optional(v.string()),
-      }),
-    }),
-    userId: v.id("users"),
-  },
-  returns: v.null(),
-  handler: async (ctx, args) => {
-    const profile = args.method.profile;
-    const patch: {
-      lastSignInAt: number;
-      name?: string;
-      picture?: string;
-      email?: string;
-    } = { lastSignInAt: Date.now() };
-    if (profile.name) patch.name = profile.name.trim();
-    if (profile.picture) patch.picture = profile.picture;
-    if (profile.email && profile.emailVerified) {
-      patch.email = profile.email.trim().toLowerCase();
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) {
+      throw new ConvexError("Authentication required.");
     }
-    await ctx.db.patch(args.userId, patch);
-    return null;
-  },
-});
 
-export const createUserPassword = internalMutation({
-  args: {
-    method: v.object({
-      name: v.literal("usernamePassword"),
-      profile: v.object({}),
-    }),
-  },
-  returns: v.id("users"),
-  handler: async (ctx) => {
+    const workosUserId = identity.subject;
+    const rawEmail = identity.email ?? args.email;
+    const email = rawEmail ? rawEmail.trim().toLowerCase() : undefined;
+    const rawName = identity.name ?? args.name;
+    const name = rawName?.trim() || email || "Clinic User";
+    const picture = identity.pictureUrl ?? args.picture;
     const now = Date.now();
+
+    const existing = await ctx.db
+      .query("users")
+      .withIndex("by_workos_id", (q) => q.eq("workosUserId", workosUserId))
+      .first();
+
+    if (existing) {
+      await ctx.db.patch(existing._id, {
+        lastSignInAt: now,
+        ...(name && existing.name === "Clinic User" ? { name } : {}),
+        ...(email && !existing.email ? { email } : {}),
+        ...(picture && !existing.picture ? { picture } : {}),
+      });
+      return existing._id;
+    }
+
     return await ctx.db.insert("users", {
-      name: "Opti-mize Member",
+      workosUserId,
+      name,
+      email,
+      picture,
       status: "pending_onboarding",
       createdAt: now,
       lastSignInAt: now,
@@ -88,17 +49,12 @@ export const createUserPassword = internalMutation({
   },
 });
 
-export const onSignInPassword = internalMutation({
-  args: {
-    method: v.object({
-      name: v.literal("usernamePassword"),
-      profile: v.object({}),
-    }),
-    userId: v.id("users"),
-  },
-  returns: v.null(),
+export const getUserByWorkosId = internalQuery({
+  args: { workosUserId: v.string() },
   handler: async (ctx, args) => {
-    await ctx.db.patch(args.userId, { lastSignInAt: Date.now() });
-    return null;
+    return await ctx.db
+      .query("users")
+      .withIndex("by_workos_id", (q) => q.eq("workosUserId", args.workosUserId))
+      .first();
   },
 });

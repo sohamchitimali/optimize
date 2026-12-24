@@ -12,9 +12,9 @@ export default defineSchema({
   }).index("by_type", ["type"]),
 
   users: defineTable({
+    workosUserId: v.string(),
     name: v.optional(v.string()),
     email: v.optional(v.string()),
-    username: v.optional(v.string()),
     picture: v.optional(v.string()),
     role: v.optional(
       v.union(v.literal("admin"), v.literal("doctor"), v.literal("lab")),
@@ -32,6 +32,7 @@ export default defineSchema({
     createdAt: v.number(),
     lastSignInAt: v.number(),
   })
+    .index("by_workos_id", ["workosUserId"])
     .index("by_email", ["email"])
     .index("by_status", ["status"])
     .index("by_org", ["orgId"]),

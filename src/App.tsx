@@ -1,6 +1,6 @@
-import { useAuthActions } from "@convex-dev/auth/react";
-import { useAction, useConvexAuth, useQuery } from "convex/react";
-import { useEffect, useState } from "react";
+import { useAuth } from "@workos-inc/authkit-react";
+import { useAction, useConvexAuth, useMutation, useQuery } from "convex/react";
+import { useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { api } from "../convex/_generated/api";
 import { ClinicWorkspace } from "./components/ClinicWorkspace";
@@ -11,17 +11,53 @@ import { SignInView } from "./components/SignInView";
 import { TeamSettingsView } from "./components/TeamSettingsView";
 
 export function App() {
-  const { isLoading: authLoading, isAuthenticated } = useConvexAuth();
-  const { signOut } = useAuthActions();
+  const { isLoading: convexLoading, isAuthenticated } = useConvexAuth();
+  const { isLoading: workosLoading, user: workosUser, signIn, signOut } = useAuth();
 
+  const storeCurrentUser = useMutation(api.users.storeCurrentUser);
   const workspace = useQuery(
     api.orgs.getWorkspaceContext,
     isAuthenticated ? {} : "skip",
   );
   const getStorageStatus = useAction(api.r2.getStorageStatus);
 
+  const syncedWorkosIdRef = useRef<string | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
   const [activeView, setActiveView] = useState<"orders" | "team">("orders");
   const [storageMode, setStorageMode] = useState<"r2" | "convex" | null>(null);
+
+  // Support WorkOS Dashboard "Initiate login URI" (/login)
+  useEffect(() => {
+    if (!workosLoading && !workosUser && window.location.pathname === "/login") {
+      void signIn();
+    }
+  }, [workosLoading, workosUser, signIn]);
+
+  // Provision or refresh the Convex user record once WorkOS session token is active
+  useEffect(() => {
+    if (!isAuthenticated || !workosUser) {
+      syncedWorkosIdRef.current = null;
+      return;
+    }
+    if (syncedWorkosIdRef.current === workosUser.id) return;
+
+    syncedWorkosIdRef.current = workosUser.id;
+    const fullName = [workosUser.firstName, workosUser.lastName]
+      .filter(Boolean)
+      .join(" ")
+      .trim();
+
+    storeCurrentUser({
+      name: fullName || undefined,
+      email: workosUser.email || undefined,
+      picture: workosUser.profilePictureUrl || undefined,
+    }).catch((err) => {
+      syncedWorkosIdRef.current = null;
+      setSyncError(
+        err instanceof Error ? err.message : "Could not sync user session with Convex.",
+      );
+    });
+  }, [isAuthenticated, workosUser, storeCurrentUser]);
 
   const isWorkspaceActive = Boolean(
     workspace && workspace.user.status === "active" && workspace.org,
@@ -34,7 +70,7 @@ export function App() {
       .catch(() => setStorageMode(null));
   }, [isWorkspaceActive, getStorageStatus]);
 
-  if (authLoading) {
+  if (workosLoading || convexLoading) {
     return (
       <div className="flex min-h-[100dvh] flex-col items-center justify-center gap-3 bg-slate-50 px-4">
         <OptiMizeLogo />
@@ -48,6 +84,24 @@ export function App() {
 
   if (!isAuthenticated) {
     return <SignInView />;
+  }
+
+  if (syncError) {
+    return (
+      <div className="flex min-h-[100dvh] flex-col items-center justify-center gap-4 bg-slate-50 px-4">
+        <OptiMizeLogo />
+        <p className="max-w-sm rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-center text-sm text-rose-800">
+          {syncError}
+        </p>
+        <button
+          type="button"
+          onClick={() => signOut()}
+          className="min-h-[44px] rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700"
+        >
+          Sign out
+        </button>
+      </div>
+    );
   }
 
   if (!workspace) {
@@ -69,14 +123,13 @@ export function App() {
         needsBootstrap={workspace.needsBootstrap}
         availableOrgs={workspace.availableOrgs}
         requestedOrg={workspace.requestedOrg}
-        onSignOut={() => void signOut()}
+        onSignOut={() => signOut()}
       />
     );
   }
 
   const activeRole = workspace.user.role;
-  const isClinicTeam =
-    activeRole === "admin" || activeRole === "doctor";
+  const isClinicTeam = activeRole === "admin" || activeRole === "doctor";
 
   return (
     <div id="top" className="min-h-[100dvh] bg-slate-50">
@@ -89,7 +142,7 @@ export function App() {
         orgType={workspace.org.type}
         pendingCount={workspace.pendingRequests.length}
         storageMode={storageMode}
-        onSignOut={() => void signOut()}
+        onSignOut={() => signOut()}
       />
 
       {activeView === "team" && isClinicTeam && activeRole ? (
