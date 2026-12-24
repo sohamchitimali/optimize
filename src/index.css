@@ -1,0 +1,96 @@
+@import "tailwindcss";
+
+:root {
+  --target-size: 24px;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --target-size: 44px;
+  }
+}
+
+html {
+  scroll-padding-bottom: calc(5rem + env(safe-area-inset-bottom, 0px));
+}
+
+body {
+  overflow-wrap: break-word;
+}
+
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+p,
+li {
+  text-wrap: pretty;
+}
+
+img,
+video {
+  max-inline-size: 100%;
+  block-size: auto;
+}
+
+/* Native <dialog> modal scroll containment & backdrop styling per Modern Web Guidance */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  background-color: rgb(15 23 42 / 0.6);
+  backdrop-filter: blur(4px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* Responsive order table container queries */
+.orders-table-wrap {
+  overflow: auto;
+  max-inline-size: 100%;
+  container-type: inline-size;
+}
+
+@container (width < 680px) {
+  .responsive-orders-table,
+  .responsive-orders-table thead,
+  .responsive-orders-table tbody,
+  .responsive-orders-table tr,
+  .responsive-orders-table th,
+  .responsive-orders-table td {
+    display: block;
+  }
+
+  .responsive-orders-table thead {
+    display: none;
+  }
+
+  .responsive-orders-table tr {
+    margin-block-end: 0.875rem;
+    border: 1px solid rgb(226 232 240);
+    border-radius: 0.875rem;
+    background: white;
+    padding: 0.75rem;
+  }
+
+  .responsive-orders-table td {
+    padding: 0.35rem 0;
+    border: 0;
+  }
+
+  .responsive-orders-table td[data-label]::before {
+    content: attr(data-label) ": ";
+    font-weight: 600;
+    color: rgb(71 85 105);
+    margin-inline-end: 0.35rem;
+  }
+}
+
+.mobile-safe-bottom {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
+  padding-left: max(1rem, env(safe-area-inset-left, 0px));
+  padding-right: max(1rem, env(safe-area-inset-right, 0px));
+}
